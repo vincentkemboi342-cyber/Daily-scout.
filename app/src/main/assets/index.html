@@ -1,0 +1,35 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+*{box-sizing:border-box}body{margin:0;background:#f2f6f2;color:#19352b;font:16px system-ui,sans-serif}header{background:#164b36;color:white;padding:20px}h1{margin:0}main{padding:14px;max-width:760px;margin:auto}nav{display:flex;gap:6px;position:sticky;top:0;background:#f2f6f2;padding:8px 0}button{border:0;border-radius:10px;padding:12px;background:#1c6547;color:white;font-size:15px;font-weight:600}nav button{flex:1}.panel{background:white;border:1px solid #d5e1d7;border-radius:16px;padding:16px;margin:10px 0}label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}input,select,textarea{width:100%;padding:11px;border:1px solid #b8cbbd;border-radius:8px;background:white;color:#19352b;font:inherit}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.muted{color:#526b5b;font-size:13px}.full{width:100%;margin-top:14px}.record{border-bottom:1px solid #dbe5dc;padding:12px 0}[hidden]{display:none!important}</style></head><body>
+<header><h1>🌱 FieldScout</h1>Crop scouting · Offline field records</header><main>
+<nav><button data-tab="entry">Scout</button><button data-tab="records">Records</button><button data-tab="settings">Settings</button></nav>
+<section id="entry" class="panel"><h2>New assessment</h2><form id="form">
+<label>Scout name</label><input id="scout" required>
+<div class="grid"><div><label>Block</label><input id="block" required placeholder="B1"></div><div><label>Date</label><input id="date" type="date" required></div><div><label>Section</label><select id="section"><option>1</option><option>2</option></select></div><div><label>Zone</label><select id="zone"><option>A</option><option>B</option><option>C</option><option>D</option></select></div><div><label>Bed</label><select id="bed"></select></div><div><label>Crop</label><input id="crop" required></div></div>
+<label>Growth stage</label><select id="stage"><option>Seedling</option><option>Vegetative</option><option>Flowering</option><option>Fruiting</option><option>Harvest</option></select>
+<label>Assessment type</label><select id="type"><option>Pest</option><option>Disease</option><option>Nutrition</option><option>Other</option></select>
+<label>Finding / pest / disease</label><input id="finding" required>
+<label>Severity</label><select id="severity"><option>None</option><option>Low</option><option>Moderate</option><option>High</option><option>Severe</option></select>
+<label>Affected crops (%)</label><input id="percent" type="number" min="0" max="100" step="0.1" value="0" required>
+<label>Nutrition / fertilizer</label><input id="nutrition">
+<label>Control measures</label><textarea id="control"></textarea><label>Comments</label><textarea id="comments"></textarea>
+<button class="full" type="submit">Save assessment offline</button></form></section>
+<section id="records" class="panel" hidden><h2>Saved assessments</h2><p id="counts"></p><label>Search</label><input id="search"><button class="full" id="sync">Sync pending records</button><button class="full" id="export">Export CSV</button><p id="msg" class="muted"></p><div id="list"></div></section>
+<section id="settings" class="panel" hidden><h2>Team settings</h2><label>Default scout name</label><input id="defaultScout"><label>Power Automate HTTPS endpoint</label><input id="endpoint" type="url" placeholder="https://..."><p class="muted">Use an organization-approved flow that accepts JSON and writes to SharePoint. Keep the endpoint private. Sync is manual.</p><button class="full" id="saveSettings">Save settings</button><p id="settingMsg"></p></section></main>
+<script>
+const $=id=>document.getElementById(id);
+let records=JSON.parse(Native.load()),settings=JSON.parse(Native.settings()),busy=false,batch=[];
+const fields=['scout','block','date','section','zone','bed','crop','stage','type','finding','severity','percent','nutrition','control','comments'];
+for(let i=1;i<=40;i++)$('bed').add(new Option(i,i));
+let d=new Date();$('date').value=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+$('scout').value=$('defaultScout').value=settings.scout||'';$('endpoint').value=settings.endpoint||'';
+function tab(t){['entry','records','settings'].forEach(x=>$(x).hidden=x!==t);if(t==='records')render()}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>tab(b.dataset.tab));
+function persist(){Native.save(JSON.stringify(records))}
+$('form').onsubmit=e=>{e.preventDefault();let r={id:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),synced:false};fields.forEach(f=>r[f]=$(f).value);records.unshift(r);persist();['finding','nutrition','control','comments'].forEach(f=>$(f).value='');$('percent').value=0;tab('records');$('msg').textContent='Saved offline.'};
+function render(){let q=$('search').value.toLowerCase();$('counts').textContent=records.length+' total · '+records.filter(r=>!r.synced).length+' pending';$('list').replaceChildren();records.filter(r=>fields.some(f=>String(r[f]).toLowerCase().includes(q))).forEach(r=>{let p=document.createElement('div');p.className='record';p.textContent=r.date+' | '+r.scout+' | Block '+r.block+' / Section '+r.section+' / Zone '+r.zone+' / Bed '+r.bed+' | '+r.crop+' | '+r.stage+' | '+r.type+': '+r.finding+' | '+r.severity+' '+r.percent+'% | '+r.nutrition+' | '+r.control+' | '+r.comments+' | '+(r.synced?'Synced':'Pending');$('list').append(p)})}
+$('search').oninput=render;
+$('saveSettings').onclick=()=>{let endpoint=$('endpoint').value.trim();if(endpoint&&!endpoint.startsWith('https://')){$('settingMsg').textContent='Use HTTPS.';return}settings={scout:$('defaultScout').value.trim(),endpoint};Native.config(JSON.stringify(settings));$('scout').value=settings.scout;$('settingMsg').textContent='Settings saved.'};
+$('sync').onclick=()=>{if(busy)return;if(!settings.endpoint){$('msg').textContent='Configure the flow endpoint in Settings first.';return}batch=records.filter(r=>!r.synced);if(!batch.length){$('msg').textContent='Nothing pending.';return}busy=true;$('sync').disabled=true;$('msg').textContent='Sending...';Native.sync(settings.endpoint,JSON.stringify({records:batch.map(({synced,...r})=>r)}))};
+window.syncResult=msg=>{if(msg==='ok'){batch.forEach(r=>r.synced=true);persist();$('msg').textContent='Server accepted batch. Verify SharePoint list.'}else $('msg').textContent=msg;busy=false;$('sync').disabled=false;render()};
+$('export').onclick=()=>{let esc=v=>'"'+String(v??'').replace(/^[=+@\-\t\r]/,"'$&").replace(/"/g,'""')+'"';let cols=['id',...fields,'synced'];Native.exportCsv('\ufeff'+[cols.join(','),...records.map(r=>cols.map(c=>esc(r[c])).join(','))].join('\r\n'))};
+</script></body></html>
